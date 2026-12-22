@@ -1,0 +1,24 @@
+name: debug
+on: { push: { branches: ["debug/**"] } }
+jobs:
+  gl:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends libx11-dev ninja-build libegl1 libgl1 libgl1-mesa-dri libegl-mesa0 xvfb xauth mesa-vulkan-drivers libvulkan1 mesa-utils
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DRAVEN_BUILD_TESTS=ON -DRAVEN_BUILD_EXAMPLES=OFF -DRAVEN_BUILD_TOOLS=OFF -DRAVEN_BUILD_WEB=OFF -DRAVEN_WARNINGS_AS_ERRORS=OFF
+          cmake --build build --parallel --target test_render
+      - run: |
+          export RAVEN_TEST_WINDOWED=1 LIBGL_ALWAYS_SOFTWARE=1 RAVEN_TEST_REQUIRE_GPU=1
+          T=$(find build -name test_render -type f); 
+          run() { echo "##### $1"; shift; xvfb-run -a --server-args="-screen 0 1280x1024x24" env "$@" $T > out.txt 2>&1; grep -E "Mesa|error|rror:|checks" out.txt | sort | uniq -c | sort -rn | head -8; grep -E "^test_|FAIL" out.txt | awk '/^test_/{if(t&&n)print "   "t": "n; t=$0;n=0} /FAIL/{n++} END{if(n)print "   "t": "n}' ; }
+          xvfb-run -a --server-args="-screen 0 1280x1024x24" eglinfo -B 2>&1 | head -20
+          run "vulkan (lavapipe), windowed" RAVEN_BACKEND=vulkan
+          run "opengl 1" RAVEN_BACKEND=opengl MESA_DEBUG=context
+          run "opengl 2" RAVEN_BACKEND=opengl MESA_DEBUG=context
+          run "opengl, llvmpipe one thread" RAVEN_BACKEND=opengl LP_NUM_THREADS=0
+          run "opengl, softpipe" RAVEN_BACKEND=opengl GALLIUM_DRIVER=softpipe
+          run "opengl, no glthread" RAVEN_BACKEND=opengl mesa_glthread=false
+          run "opengl, one cpu" RAVEN_BACKEND=opengl taskset -c 0
